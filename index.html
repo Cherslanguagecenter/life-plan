@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Life Plan</title>
+<meta name="description" content="A private planner that lives on your phone and works offline.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Life Plan">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f3f6f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1619" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<style>
+/* Layout: one-column phone app; sticky header, tabbed views, fixed bottom nav, sheets slide up from the bottom.
+   No outside files at all: system fonts, inline everything, so it opens instantly with no signal. */
+:root{
+  --bg:#f3f6f7; --surface:#ffffff; --fg:#14232a; --muted:#5d6f77; --line:#dbe3e6;
+  --accent:#0d7a6f; --accent-soft:#d8efeb; --p1:#b7791f; --p1-soft:#f8ecd6; --both:#5b5bd6; --both-soft:#e6e6fa;
+  --danger:#b4332e; --ok:#1f8a4c;
+  --display:ui-rounded, "SF Pro Rounded", -apple-system, "Segoe UI", Roboto, system-ui, sans-serif;
+  --body:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+  --r:14px; --nav:64px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0e1619; --surface:#172428; --fg:#e6eef0; --muted:#93a6ad; --line:#2a3a3f;
+  --accent:#3cc2b2; --accent-soft:#163b37; --p1:#e7b25a; --p1-soft:#3a2d15; --both:#9d9cff; --both-soft:#2a2a4d;
+  --danger:#f07a74; --ok:#5fd08e; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0e1619; --surface:#172428; --fg:#e6eef0; --muted:#93a6ad; --line:#2a3a3f;
+  --accent:#3cc2b2; --accent-soft:#163b37; --p1:#e7b25a; --p1-soft:#3a2d15; --both:#9d9cff; --both-soft:#2a2a4d;
+  --danger:#f07a74; --ok:#5fd08e; color-scheme:dark}
+*{box-sizing:border-box}
+:root{padding-top:env(safe-area-inset-top,0px)}
+[hidden]{display:none!important}
+html,body{background:var(--bg);color:var(--fg)}
+body{margin:0;font-family:var(--body);font-size:15px;line-height:1.45;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.wrap{max-width:640px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 calc(var(--nav) + 32px + env(safe-area-inset-bottom,0px))}
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding-block:14px 10px;display:flex;flex-direction:column;gap:8px}
+.hrow{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.hright{display:flex;align-items:center;gap:6px}
+h1{font-family:var(--display);font-weight:800;font-size:1.65rem;letter-spacing:-.02em;margin:0;text-wrap:balance}
+.date{color:var(--muted);font-size:.85rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+.iconbtn{border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:12px;width:44px;height:44px;display:grid;place-items:center;cursor:pointer;flex:none}
+.iconbtn svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.who-filter{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.status{font-size:.8rem;color:var(--muted)}
+.status.warn{color:var(--danger)}
+.status.good{color:var(--ok)}
+h2{font-family:var(--display);font-weight:700;font-size:1.15rem;margin:0;letter-spacing:-.01em}
+h3{font-size:.72rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0;font-weight:600}
+section.view{display:flex;flex-direction:column;gap:18px;padding-top:6px}
+.block{display:flex;flex-direction:column;gap:8px}
+.bhead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.list{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.item{display:flex;align-items:flex-start;gap:12px;padding:12px 12px 12px 14px;border-top:1px solid var(--line);min-height:52px}
+.item:first-child{border-top:0}
+.item .main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;cursor:pointer}
+.item .txt{overflow-wrap:anywhere}
+.item.done .txt{text-decoration:line-through;color:var(--muted)}
+.meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:.78rem;color:var(--muted)}
+.note{font-size:.82rem;color:var(--muted);overflow-wrap:anywhere;white-space:pre-line}
+.time{font-variant-numeric:tabular-nums;font-weight:600;color:var(--accent);font-size:.85rem;min-width:44px;padding-top:2px}
+.chk{appearance:none;-webkit-appearance:none;flex:none;width:26px;height:26px;border-radius:8px;border:2px solid var(--line);background:var(--surface);margin:1px 0 0;cursor:pointer;display:grid;place-items:center}
+.chk:checked{background:var(--accent);border-color:var(--accent)}
+.chk:checked::after{content:"";width:7px;height:12px;border:solid var(--surface);border-width:0 3px 3px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.pill{display:inline-flex;align-items:center;padding:1px 8px;border-radius:99px;font-size:.72rem;font-weight:600;line-height:1.6}
+.p-0{background:var(--accent-soft);color:var(--accent)}
+.p-1{background:var(--p1-soft);color:var(--p1)}
+.p-Both{background:var(--both-soft);color:var(--both)}
+.p-none{background:var(--bg);color:var(--muted);border:1px solid var(--line)}
+.p-sug{background:transparent;color:var(--muted);border:1px dashed var(--line)}
+.p-late{background:transparent;color:var(--danger);border:1px solid var(--danger)}
+.empty{padding:16px;color:var(--muted);font-size:.9rem;background:var(--surface);border:1px dashed var(--line);border-radius:var(--r);display:flex;flex-direction:column;gap:10px}
+button,select,input,textarea{font:inherit;color:inherit}
+.btn{border:0;border-radius:10px;padding:10px 14px;font-weight:600;cursor:pointer;background:var(--accent);color:var(--surface);min-height:44px}
+.btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}
+.btn.small{min-height:36px;padding:6px 12px;font-size:.85rem}
+.btn.danger{background:transparent;color:var(--danger);border:1px solid var(--danger)}
+.btn.wide{width:100%}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:5px 12px;font-size:.82rem;cursor:pointer;min-height:32px}
+.chip[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+form.add{display:flex;gap:8px}
+form.add input{flex:1;min-width:0}
+input[type=text],input[type=date],input[type=time],select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;width:100%;font-size:16px}
+textarea{min-height:80px;resize:vertical}
+.progress{height:6px;border-radius:99px;background:var(--line);overflow:hidden}
+.progress>i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.stat b{font-family:var(--display);font-size:1.4rem;font-variant-numeric:tabular-nums}
+.stat span{font-size:.75rem;color:var(--muted)}
+.goal5{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;flex-direction:column;gap:10px}
+.goal5 .gt{font-family:var(--display);font-weight:700;font-size:1.05rem;cursor:pointer;overflow-wrap:anywhere}
+.sub{display:flex;flex-direction:column;gap:6px;padding-left:12px;border-left:2px solid var(--accent-soft)}
+.subitem{display:flex;gap:10px;align-items:flex-start}
+.subitem .main{flex:1;min-width:0;cursor:pointer}
+.days{display:flex;flex-direction:column;gap:12px}
+.today-tag{color:var(--accent);font-weight:700}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+nav.tabs .in{max-width:640px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr)}
+nav.tabs a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:var(--nav);color:var(--muted);text-decoration:none;font-size:.7rem;font-weight:600}
+nav.tabs a svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav.tabs a[aria-current="page"]{color:var(--accent)}
+.scrim{position:fixed;inset:0;background:rgba(10,20,24,.45);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--surface);width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:18px max(16px,env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:12px;max-height:90vh;overflow:auto;overscroll-behavior:contain}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:.78rem;font-weight:600;color:var(--muted)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.actions{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap}
+.help{font-size:.82rem;color:var(--muted)}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;flex-direction:column;gap:10px}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap}
+.btnrow .btn{flex:1 1 140px}
+.welcome{min-height:88vh;display:flex;flex-direction:column;justify-content:center;gap:16px;max-width:420px;margin:0 auto;padding-block:24px}
+.welcome h1{font-size:2.1rem}
+.or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:.8rem}
+.or::before,.or::after{content:"";flex:1;border-top:1px solid var(--line)}
+.notice{background:var(--accent-soft);color:var(--fg);border-radius:var(--r);padding:12px 14px;font-size:.88rem;display:flex;flex-direction:column;gap:8px}
+.notice.warn{background:var(--p1-soft)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--nav) + 16px + env(safe-area-inset-bottom,0px));z-index:30;background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:.88rem;max-width:calc(100% - 32px);box-shadow:0 6px 24px rgba(0,0,0,.2)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<div class="wrap welcome" id="welcome" hidden></div>
+
+<div class="wrap" id="app" hidden>
+  <header class="top">
+    <div class="hrow"><h1>Life Plan</h1>
+      <div class="hright"><span class="date" id="today-date"></span>
+        <button class="iconbtn" type="button" id="open-settings" aria-label="Share, backup and settings"><svg viewBox="0 0 24 24"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/></svg></button></div></div>
+    <div class="who-filter" id="who-filter" role="group" aria-label="Show items for"></div>
+    <div class="status" id="status"></div>
+  </header>
+  <section class="view" id="v-today" data-view="today"></section>
+  <section class="view" id="v-tasks" data-view="tasks" hidden></section>
+  <section class="view" id="v-shop" data-view="shop" hidden></section>
+  <section class="view" id="v-clean" data-view="clean" hidden></section>
+  <section class="view" id="v-goals" data-view="goals" hidden></section>
+</div>
+
+<nav class="tabs" aria-label="Sections" hidden><div class="in">
+  <a href="#today" data-tab="today"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>Today</a>
+  <a href="#tasks" data-tab="tasks"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>Tasks</a>
+  <a href="#shop" data-tab="shop"><svg viewBox="0 0 24 24"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18M16 10a4 4 0 0 1-8 0"/></svg>Shopping</a>
+  <a href="#clean" data-tab="clean"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Cleaning</a>
+  <a href="#goals" data-tab="goals"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>Goals</a>
+</div></nav>
+
+<div id="sheet-root"></div>
+<input type="file" id="file-in" accept=".txt,.json,text/plain,application/json" hidden>
+
+<script>
+(function(){
+"use strict";
+const DAYS=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const DAYNAMES={Mon:"Monday",Tue:"Tuesday",Wed:"Wednesday",Thu:"Thursday",Fri:"Friday",Sat:"Saturday",Sun:"Sunday",Daily:"Every day"};
+const AREAS=["Health","Money","Career","Family","Home","Faith & self"];
+const LS="lifeplan.offline.v1", LS_UNDO="lifeplan.offline.undo";
+const ID_RE=/^[A-Za-z0-9_-]{1,40}$/;
+const REMIND_DAYS=3;
+
+/* Generic starter suggestions for someone starting fresh (no personal data in this file). */
+const STARTER={
+  c1:{kind:"clean",text:"Kitchen & dishes",day:"Daily"},
+  c2:{kind:"clean",text:"Bathrooms",day:"Mon"},
+  c3:{kind:"clean",text:"Laundry",day:"Wed"},
+  c4:{kind:"clean",text:"Vacuum & mop floors",day:"Fri"},
+  c5:{kind:"clean",text:"Bedrooms & change sheets",day:"Sat"},
+  r1:{kind:"routine",text:"Wake up, water, look at today's plan",time:"07:00"},
+  r2:{kind:"routine",text:"One focused hour on my top goal",time:"09:00",note:"Link this to a yearly goal once you've set one."},
+  r3:{kind:"routine",text:"Review the day, plan tomorrow",time:"21:00"}
+};
+
+/* ---------- helpers ---------- */
+function h(tag,attrs,...kids){const el=document.createElement(tag);
+  if(attrs)for(const k in attrs){const v=attrs[k];if(v==null||v===false)continue;
+    if(k==="class")el.className=v;else if(k.startsWith("on"))el.addEventListener(k.slice(2),v);
+    else if(k==="text")el.textContent=v;else el.setAttribute(k,v===true?"":v);}
+  for(const c of kids.flat()){if(c==null||c===false)continue;el.append(c.nodeType?c:document.createTextNode(String(c)));}
+  return el;}
+const pad=n=>String(n).padStart(2,"0");
+const ymd=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const now=()=>new Date();
+const todayStr=()=>ymd(now());
+const todayDay=()=>DAYS[(now().getDay()+6)%7];
+function weekStart(){const d=now();d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return ymd(d);}
+function fmtDate(s){if(!s)return"";const [y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d).toLocaleDateString(undefined,{month:"short",day:"numeric"});}
+function fmtTime(t){if(!t)return"";const [H,M]=t.split(":").map(Number);const d=new Date();d.setHours(H,M);return d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});}
+function fmtWhen(ms){if(!ms)return"never";const d=new Date(ms),days=Math.floor((Date.now()-ms)/864e5);
+  const t=d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});
+  if(ymd(d)===todayStr())return"today at "+t;if(days<1)return"yesterday at "+t;
+  return d.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"});}
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+const isAndroid=/Android/.test(navigator.userAgent);
+const standalone=()=>window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+let toastTimer=null;
+function toast(msg){document.querySelectorAll(".toast").forEach(t=>t.remove());const t=h("div",{class:"toast",role:"status",text:msg});document.body.append(t);
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.remove(),4000);}
+
+/* ---------- storage: localStorage first, IndexedDB as a second copy ----------
+   Everything lives only on this phone. Deleted items are kept as {deleted:true}
+   so that when two phones merge plan files, deletes travel too. */
+let all=new Map();
+let dev={me:"",ui:{who:"All"},lastShared:0,lastChange:0,hideInstall:false};
+let storageOk=true;
+function snapshot(){const o={};all.forEach((v,k)=>o[k]=v);return{all:o,dev};}
+function idb(){return new Promise((res,rej)=>{const r=indexedDB.open("lifeplan",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
+async function idbSet(k,v){try{const db=await idb();await new Promise((res,rej)=>{const t=db.transaction("kv","readwrite");t.objectStore("kv").put(v,k);t.oncomplete=res;t.onerror=()=>rej(t.error);});db.close();return true;}catch(e){return false;}}
+async function idbGet(k){try{const db=await idb();const v=await new Promise((res,rej)=>{const q=db.transaction("kv").objectStore("kv").get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);});db.close();return v;}catch(e){return undefined;}}
+let idbTimer=null;
+function persist(){
+  const snap=snapshot();
+  try{localStorage.setItem(LS,JSON.stringify(snap));storageOk=true;}catch(e){storageOk=false;}
+  clearTimeout(idbTimer);idbTimer=setTimeout(()=>idbSet(LS,JSON.stringify(snapshot())).then(ok=>{if(!ok&&!storageOk)storageOk=false;}),300);
+  updateStatus();
+}
+function loadFrom(raw){try{const s=JSON.parse(raw);if(!s||typeof s.all!=="object")return false;
+  all=new Map(Object.entries(s.all));dev=Object.assign(dev,s.dev||{});dev.ui=Object.assign({who:"All"},dev.ui||{});return true;}catch(e){return false;}}
+async function load(){
+  let raw=null;try{raw=localStorage.getItem(LS);}catch(e){}
+  if(raw&&loadFrom(raw))return;
+  const backup=await idbGet(LS);           // localStorage was cleared: fall back to the second copy
+  if(backup&&loadFrom(backup)){persist();}
+}
+
+/* ---------- people, lists, items ---------- */
+const settings=()=>{const s=all.get("settings");return s&&!s.deleted?s:{names:[],groups:["House","Family"]};};
+const names=()=>(settings().names||[]).filter(Boolean);
+const groups=()=>{const g=(settings().groups||[]).filter(Boolean);return g.length?g:["House","Family"];};
+const partner=()=>names().find(n=>n!==dev.me)||"";
+const people=()=>{const n=names();return n.length>1?[...n,"Both"]:n;};
+const items={get:id=>{const v=all.get(id);return v&&!v.deleted&&v.kind!=="settings"?v:undefined;},
+  forEach:fn=>all.forEach((v,k)=>{if(!v.deleted&&v.kind!=="settings")fn(v,k);})};
+function newId(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
+function touch(id,data){data.updated=Date.now();all.set(id,data);dev.lastChange=Date.now();persist();render();}
+function addItem(data){data.created=Date.now();touch(newId(),data);}
+function updateItem(id,patch){const cur=all.get(id);if(!cur)return;touch(id,Object.assign({},cur,patch));}
+function removeItem(id){const cur=all.get(id);if(!cur)return;touch(id,{kind:cur.kind,deleted:true});}
+function list(kind){const out=[];items.forEach((v,id)=>{if(v.kind===kind)out.push(Object.assign({id},v));});return out.sort((a,b)=>(a.created||0)-(b.created||0));}
+function whoMatch(it){const w=dev.ui.who;return w==="All"||it.who===w||it.who==="Both"||!it.who;}
+function pill(who){const i=names().indexOf(who);
+  if(who==="Both"&&names().length>1)return h("span",{class:"pill p-Both",text:"Both"});
+  if(i>=0)return h("span",{class:"pill p-"+i,text:who});
+  return h("span",{class:"pill p-none",text:who||"Anyone"});}
+
+/* ---------- share & merge plan files ---------- */
+function planBlob(){
+  const o={app:"life-plan",v:1,exported:Date.now(),from:dev.me||"",items:{}};all.forEach((v,k)=>o.items[k]=v);
+  return new Blob([JSON.stringify(o)],{type:"text/plain"});}
+function planName(){return "life-plan-"+((dev.me||"plan").replace(/[^A-Za-z0-9]+/g,"-"))+"-"+todayStr()+".txt";}
+async function sendPlan(){
+  const blob=planBlob(),name=planName();
+  const file=new File([blob],name,{type:"text/plain"});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share({files:[file]});dev.lastShared=Date.now();persist();render();toast("Plan sent. Saved a copy too, if you chose Files.");return;}
+    catch(e){if(e&&e.name==="AbortError")return;}   // they closed the share sheet
+  }
+  const a=h("a",{href:URL.createObjectURL(blob),download:name});document.body.append(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);
+  dev.lastShared=Date.now();persist();render();toast("Saved "+name+" to your Downloads.");
+}
+function cleanItem(v){const o={};for(const k in v){if(k==="_srv")continue;const x=v[k];
+  if(x===null||["string","number","boolean"].includes(typeof x))o[k]=typeof x==="string"?x.slice(0,5000):x;
+  else if(k==="names"||k==="groups")o[k]=Array.isArray(x)?x.filter(s=>typeof s==="string").map(s=>s.slice(0,40)).slice(0,6):[];}
+  o.updated=+o.updated||0;return o;}
+function mergePlan(text){
+  let d;try{d=JSON.parse(text);}catch(e){throw new Error("That file isn't a Life Plan file.");}
+  if(!d||typeof d.items!=="object"||Array.isArray(d.items)||(d.app&&d.app!=="life-plan"))throw new Error("That file isn't a Life Plan file.");
+  try{localStorage.setItem(LS_UNDO,JSON.stringify({at:Date.now(),all:snapshot().all}));}catch(e){}
+  let added=0,changed=0,removed=0;
+  for(const id in d.items){const inc=d.items[id];
+    if(!ID_RE.test(id)||!inc||typeof inc!=="object"||typeof inc.kind!=="string")continue;
+    const v=cleanItem(inc),mine=all.get(id);
+    if(mine&&(v.updated<=(+mine.updated||0)))continue;          // ours is newer or the same: keep ours
+    if(v.kind!=="settings"){
+      if(v.deleted){if(mine&&!mine.deleted)removed++;}
+      else if(!mine||mine.deleted)added++;else changed++;}
+    all.set(id,v);}
+  dev.lastChange=Date.now();persist();
+  return{added,changed,removed,from:typeof d.from==="string"?d.from.slice(0,40):""};
+}
+function pickFile(){return new Promise(res=>{const inp=document.getElementById("file-in");inp.value="";
+  inp.onchange=()=>res(inp.files&&inp.files[0]||null);inp.click();});}
+async function openPlanFile(after){
+  const f=await pickFile();if(!f)return;
+  try{if(f.size>5e6)throw new Error("That file is too big to be a Life Plan file.");
+    const r=mergePlan(await f.text());
+    const parts=[];if(r.added)parts.push(r.added+" new");if(r.changed)parts.push(r.changed+" updated");if(r.removed)parts.push(r.removed+" removed");
+    toast(parts.length?"Merged"+(r.from?" "+r.from+"'s plan":"")+": "+parts.join(", ")+".":"Opened. Nothing new in that file; you're up to date.");
+    if(after)after(r);else{closeSheet();render();}
+  }catch(e){toast(e.message||"Couldn't open that file.");}
+}
+function undoImport(){let u=null;try{u=JSON.parse(localStorage.getItem(LS_UNDO)||"null");}catch(e){}
+  if(!u)return;all=new Map(Object.entries(u.all));try{localStorage.removeItem(LS_UNDO);}catch(e){}
+  persist();closeSheet();render();toast("Put back the way it was before you opened that file.");}
+
+/* ---------- status line ---------- */
+const statusEl=document.getElementById("status");
+function updateStatus(){if(!statusEl)return;
+  if(!storageOk){statusEl.textContent="This phone's storage is full. Free some space, then send your plan to keep a copy.";statusEl.className="status warn";return;}
+  const p=partner();
+  statusEl.textContent="Saved on this phone · "+(p?"sent to "+p+" ":"backed up ")+fmtWhen(dev.lastShared);
+  statusEl.className="status";}
+
+/* ---------- welcome (first open on a phone) ---------- */
+const welcome=document.getElementById("welcome"),app=document.getElementById("app"),nav=document.querySelector("nav.tabs");
+function installSteps(){return isIOS
+  ?"In Safari, tap the Share button (the square with an arrow), scroll down, tap “Add to Home Screen”, then open Life Plan from your home screen."
+  :"In Chrome, tap the ⋮ menu, then “Add to Home screen” or “Install app”, then open Life Plan from your home screen.";}
+function showWelcome(){
+  app.hidden=true;nav.hidden=true;welcome.hidden=false;closeSheet();
+  const kids=[h("h1",{text:"Life Plan"}),
+    h("p",{class:"help",text:"Tasks, shopping, cleaning, goals and your daily routine. Everything stays on this phone and works without internet."})];
+  if(isIOS&&!standalone())kids.push(h("div",{class:"notice warn"},h("b",{text:"Add it to your home screen first"}),
+    h("div",{text:installSteps()}),
+    h("div",{text:"On iPhone, a plan started here in Safari stays in Safari and won't appear in the home screen app."})));
+  if(names().length&&!dev.me){
+    // a plan file was opened: who is holding this phone?
+    kids.push(h("h2",{text:"Who are you?"}),h("div",{class:"btnrow"},names().map(n=>h("button",{class:"btn",type:"button",text:"I'm "+n,onclick:()=>{dev.me=n;persist();start();}}))));
+  }else{
+    const n1=h("input",{type:"text",id:"w-me",autocomplete:"given-name",placeholder:"e.g. Sam",maxlength:"40"});
+    const n2=h("input",{type:"text",id:"w-partner",autocomplete:"off",placeholder:"Leave empty if it's just you",maxlength:"40"});
+    const err=h("div",{class:"status warn",role:"alert"});
+    const f=h("form",{class:"block"},
+      h("div",{class:"field"},h("label",{for:"w-me",text:"Your name"}),n1),
+      h("div",{class:"field"},h("label",{for:"w-partner",text:"Who do you plan with? (optional)"}),n2),
+      err,h("button",{class:"btn wide",type:"submit",text:"Start my plan"}));
+    f.addEventListener("submit",e=>{e.preventDefault();const a=n1.value.trim(),b=n2.value.trim();
+      if(!a){err.textContent="Type your name first.";n1.focus();return;}
+      if(b&&b.toLowerCase()===a.toLowerCase()){err.textContent="Use two different names.";return;}
+      const t=Date.now();
+      all.set("settings",{kind:"settings",names:b?[a,b]:[a],groups:["House","Family"],updated:t});
+      Object.entries(STARTER).forEach(([id,v],i)=>{if(!all.has(id))all.set(id,Object.assign({who:"",note:"",doneOn:"",link:"",sug:true,done:false},v,{created:t+i,updated:1}));});
+      dev.me=a;dev.lastChange=t;persist();start();});
+    kids.push(f,h("div",{class:"or",text:"or"}),
+      h("div",{class:"block"},h("button",{class:"btn ghost wide",type:"button",text:"Open a plan file",onclick:()=>openPlanFile(()=>{if(dev.me&&names().includes(dev.me))start();else showWelcome();})}),
+        h("div",{class:"help",text:"Use this if someone sent you their plan, or to load a starting file."})));
+  }
+  welcome.replaceChildren(...kids);
+}
+function start(){
+  if(!names().length||!dev.me||!names().includes(dev.me)){showWelcome();return;}
+  welcome.hidden=true;app.hidden=false;nav.hidden=false;
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+  render();
+}
+
+/* ---------- sheets ---------- */
+const sheetRoot=document.getElementById("sheet-root");
+function closeSheet(){sheetRoot.replaceChildren();}
+function showSheet(form){const scrim=h("div",{class:"scrim",onclick:e=>{if(e.target===scrim)closeSheet();}},form);sheetRoot.replaceChildren(scrim);}
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closeSheet();});
+const fld=(label,el)=>h("div",{class:"field"},h("label",{for:el.id,text:label}),el);
+const sel=(id,opts,val)=>{const s=h("select",{id});opts.forEach(o=>{const [v,l]=Array.isArray(o)?o:[o,o];const op=h("option",{value:v,text:l});if(v===(val||""))op.selected=true;s.append(op);});return s;};
+
+function openSheet(id,preset){
+  const isNew=!id;const it=isNew?Object.assign({},preset):Object.assign({},items.get(id));
+  if(!isNew&&!it.kind)return;
+  const kind=it.kind,f={};
+  f.text=h("input",{type:"text",id:"f-text",value:it.text||"",placeholder:"What is it?",maxlength:"300"});
+  const kids=[h("h2",{text:isNew?"Add":"Edit"}),fld(kind==="goal5"?"5-year goal":kind==="goal1"?"Goal for this year":kind==="routine"?"Routine step":"Item",f.text)];
+  if(["task","shop","clean","routine","goal1"].includes(kind)&&names().length){
+    const opts=[["","Anyone"],...people()];if(it.who&&!people().includes(it.who))opts.push(it.who);
+    f.who=sel("f-who",opts,it.who);kids.push(fld("Who",f.who));}
+  if(kind==="task"){f.due=h("input",{type:"date",id:"f-due",value:it.due||""});kids.push(fld("Due date (optional)",f.due));}
+  if(kind==="shop"){const g=groups();const opts=g.slice();if(it.group&&!g.includes(it.group))opts.push(it.group);
+    f.group=sel("f-group",opts,it.group||g[0]);kids.push(fld("For",f.group));}
+  if(kind==="clean"){f.day=sel("f-day",[["Daily","Every day"],...DAYS.map(d=>[d,DAYNAMES[d]])],it.day||"Daily");kids.push(fld("Day",f.day));}
+  if(kind==="routine"){f.time=h("input",{type:"time",id:"f-time",value:it.time||"07:00"});kids.push(fld("Time",f.time));
+    f.link=sel("f-link",[["","Not linked"],...list("goal1").map(g=>[g.id,g.text])],it.link);kids.push(fld("Moves this yearly goal forward",f.link));}
+  if(kind==="goal5"){f.area=sel("f-area",AREAS,it.area||AREAS[0]);kids.push(fld("Life area",f.area));}
+  if(kind==="goal1"){f.link=sel("f-link",[["","Not linked"],...list("goal5").map(g=>[g.id,g.text])],it.link);kids.push(fld("Part of this 5-year goal",f.link));}
+  f.note=h("textarea",{id:"f-note",placeholder:"Details, phone numbers, steps…",maxlength:"5000"});f.note.value=it.note||"";kids.push(fld("Notes",f.note));
+  const err=h("div",{class:"status warn",role:"alert"});
+  const actions=h("div",{class:"actions"});
+  if(!isNew){const del=h("button",{class:"btn danger",type:"button",text:"Delete"});
+    del.addEventListener("click",()=>{if(del.dataset.armed){removeItem(id);closeSheet();toast("Deleted.");}else{del.dataset.armed="1";del.textContent="Tap again to delete";}});
+    actions.append(del);}else actions.append(h("span"));
+  actions.append(h("div",{style:"display:flex;gap:8px"},h("button",{class:"btn ghost",type:"button",text:"Cancel",onclick:closeSheet}),h("button",{class:"btn",type:"submit",text:isNew?"Add":"Save"})));
+  kids.push(err,actions);
+  const form=h("form",{class:"sheet",role:"dialog","aria-modal":"true","aria-label":isNew?"Add":"Edit"},kids);
+  form.addEventListener("submit",e=>{e.preventDefault();
+    const text=f.text.value.trim();if(!text){err.textContent="Type what it is first.";f.text.focus();return;}
+    const data={text,note:f.note.value.trim()};
+    for(const k of ["who","due","group","day","time","link","area"])if(f[k])data[k]=f[k].value;
+    if(isNew){data.kind=kind;data.done=false;addItem(data);}else{data.sug=false;updateItem(id,data);}
+    closeSheet();});
+  showSheet(form);setTimeout(()=>f.text.focus(),50);
+}
+
+function openSettings(){
+  const p=partner(),s=settings(),n=names(),g=groups();
+  let hasUndo=false;try{const u=JSON.parse(localStorage.getItem(LS_UNDO)||"null");hasUndo=!!u&&Date.now()-(u.at||0)<864e5;}catch(e){}
+  const shareCard=h("div",{class:"card"},
+    h("h2",{text:p?"Share with "+p:"Backup"}),
+    h("div",{class:"help",text:p
+      ?"“Send my plan” makes a small file. Send it to "+p+" by AirDrop, WhatsApp or Messages. "+p+" taps “Open a plan file” and picks it, and your two plans merge. The newest change to each item wins, and nothing is lost. Do the same the other way so you both have everything."
+      :"Your plan lives only on this phone. “Send my plan” makes a small file. Save it to Files, Google Drive or email it to yourself so you always have a copy."}),
+    h("div",{class:"btnrow"},
+      h("button",{class:"btn",type:"button",text:"Send my plan",onclick:()=>sendPlan()}),
+      h("button",{class:"btn ghost",type:"button",text:"Open a plan file",onclick:()=>openPlanFile()})),
+    h("div",{class:"status",text:"Last sent: "+fmtWhen(dev.lastShared)}),
+    hasUndo?h("button",{class:"btn small ghost",type:"button",text:"Undo the last file I opened",onclick:undoImport}):null);
+
+  const meSel=sel("s-me",n,dev.me);
+  const n1=h("input",{type:"text",id:"s-n1",value:n[0]||"",maxlength:"40"});
+  const n2=h("input",{type:"text",id:"s-n2",value:n[1]||"",maxlength:"40",placeholder:"Leave empty if it's just you"});
+  const g1=h("input",{type:"text",id:"s-g1",value:g[0]||"",maxlength:"40"});
+  const g2=h("input",{type:"text",id:"s-g2",value:g[1]||"",maxlength:"40",placeholder:"Optional"});
+  const err=h("div",{class:"status warn",role:"alert"});
+  const form=h("form",{class:"sheet",role:"dialog","aria-modal":"true","aria-label":"Share, backup and settings"},
+    h("div",{class:"bhead"},h("h2",{text:"Share & settings"}),h("button",{class:"btn small ghost",type:"button",text:"Close",onclick:closeSheet})),
+    shareCard,
+    h("div",{class:"card"},h("h2",{text:"Names"}),
+      h("div",{class:"row2"},fld("Person 1",n1),fld("Person 2",n2)),
+      fld("This phone belongs to",meSel),
+      h("h2",{text:"Shopping lists"}),
+      h("div",{class:"row2"},fld("List 1",g1),fld("List 2",g2)),
+      err,h("button",{class:"btn",type:"submit",text:"Save names"})),
+    h("div",{class:"card"},h("h2",{text:"On this phone"}),
+      h("div",{class:"help",text:"Your plan is saved only on this phone and is never uploaded anywhere. It works with no internet. If you delete the app from your home screen, its plan is deleted too, so send your plan now and then to keep a copy."}),
+      !standalone()&&(isIOS||isAndroid)?h("div",{class:"help",text:"Not on your home screen yet: "+installSteps()}):null,
+      h("div",{class:"help",text:"Life Plan 1.0"})));
+  form.addEventListener("submit",e=>{e.preventDefault();
+    const a=n1.value.trim(),b=n2.value.trim(),ga=g1.value.trim(),gb=g2.value.trim();
+    if(!a){err.textContent="Person 1 needs a name.";return;}
+    if(b&&a.toLowerCase()===b.toLowerCase()){err.textContent="Use two different names.";return;}
+    if(!ga){err.textContent="List 1 needs a name.";return;}
+    if(a==="Both"||b==="Both"){err.textContent="“Both” is already used. Pick another name.";return;}
+    const oldN=names(),oldG=groups(),newN=b?[a,b]:[a],newG=gb?[ga,gb]:[ga];
+    const meIdx=Math.max(0,oldN.indexOf(meSel.value));
+    // renames carry over to every item that used the old name
+    const rn={},rg={};oldN.forEach((o,i)=>{if(newN[i]&&newN[i]!==o)rn[o]=newN[i];});oldG.forEach((o,i)=>{if(newG[i]&&newG[i]!==o)rg[o]=newG[i];});
+    all.forEach((v,id)=>{if(v.deleted)return;const patch={};
+      if(v.who&&rn[v.who])patch.who=rn[v.who];if(v.group&&rg[v.group])patch.group=rg[v.group];
+      if(Object.keys(patch).length)all.set(id,Object.assign({},v,patch,{updated:Date.now()}));});
+    all.set("settings",Object.assign({},s,{kind:"settings",names:newN,groups:newG,updated:Date.now()}));
+    dev.me=newN[meIdx]||newN[0];if(dev.ui.who!=="All"&&!newN.includes(dev.ui.who))dev.ui.who=rn[dev.ui.who]||"All";
+    dev.lastChange=Date.now();persist();closeSheet();render();toast("Saved.");});
+  showSheet(form);
+}
+document.getElementById("open-settings").addEventListener("click",openSettings);
+
+/* ---------- row builders ---------- */
+function isDone(it){
+  if(it.kind==="routine")return it.doneOn===todayStr();
+  if(it.kind==="clean")return it.day==="Daily"?it.doneOn===todayStr():!!it.doneOn&&it.doneOn>=weekStart();
+  return !!it.done;}
+function toggle(it,on){
+  if(it.kind==="routine"||it.kind==="clean")updateItem(it.id,{doneOn:on?todayStr():""});
+  else updateItem(it.id,{done:on,doneAt:on?Date.now():0});}
+function row(it,opts){opts=opts||{};
+  const done=isDone(it);
+  const cb=h("input",{type:"checkbox",class:"chk","aria-label":"Mark done: "+it.text});cb.checked=done;
+  cb.addEventListener("change",()=>toggle(it,cb.checked));
+  const meta=h("div",{class:"meta"});
+  if(opts.showWho!==false&&names().length>1)meta.append(pill(it.who));
+  if(it.due){const late=!done&&it.due<todayStr();meta.append(h("span",{class:late?"pill p-late":"",text:(late?"Overdue · ":"Due ")+fmtDate(it.due)}));}
+  if(it.kind==="routine"&&it.link){const g=items.get(it.link);if(g)meta.append(h("span",{text:"→ "+g.text}));}
+  if(it.sug)meta.append(h("span",{class:"pill p-sug",text:"Suggested · tap to edit"}));
+  const main=h("div",{class:"main",role:"button",tabindex:"0",onclick:()=>openSheet(it.id),onkeydown:e=>{if(e.key==="Enter")openSheet(it.id);}},
+    h("div",{class:"txt",text:it.text}),meta.childNodes.length?meta:null,it.note?h("div",{class:"note",text:it.note}):null);
+  return h("div",{class:"item"+(done?" done":"")},it.kind==="routine"?h("div",{class:"time",text:fmtTime(it.time)}):null,cb,main);}
+function listOrEmpty(rows,emptyText){return rows.length?h("div",{class:"list"},rows):h("div",{class:"empty",text:emptyText});}
+function quickAdd(id,placeholder,preset){
+  const inp=h("input",{type:"text",id,placeholder,"aria-label":placeholder,autocomplete:"off",maxlength:"300"});
+  const form=h("form",{class:"add"},inp,h("button",{class:"btn",type:"submit",text:"Add"}),
+    h("button",{class:"btn ghost",type:"button","aria-label":"Add with details",text:"…",onclick:()=>openSheet(null,Object.assign({text:inp.value},preset()))}));
+  form.addEventListener("submit",e=>{e.preventDefault();const t=inp.value.trim();if(!t)return;addItem(Object.assign({text:t,done:false,note:""},preset()));inp.value="";inp.focus();});
+  return form;}
+/* keep add-forms alive across renders so typing is never lost */
+const forms={};
+function form(key,make){return forms[key]||(forms[key]=make());}
+
+/* ---------- views ---------- */
+function vToday(){
+  const td=todayDay(),hour=now().getHours();
+  const greet=hour<5?"Good night":hour<12?"Good morning":hour<17?"Good afternoon":"Good evening";
+  const routine=list("routine").filter(whoMatch).sort((a,b)=>(a.time||"").localeCompare(b.time||""));
+  const chores=list("clean").filter(c=>(c.day===td||c.day==="Daily")&&whoMatch(c));
+  const tasks=list("task").filter(t=>!t.done&&whoMatch(t)).sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999"));
+  const doneCount=routine.filter(isDone).length+chores.filter(isDone).length,total=routine.length+chores.length;
+  const pct=total?Math.round(doneCount/total*100):0;
+  const shopLeft=list("shop").filter(s=>!s.done).length;
+  const install=!standalone()&&!dev.hideInstall&&(isIOS||isAndroid)?h("div",{class:"notice"},
+    h("b",{text:"Put Life Plan on your home screen"}),h("div",{text:installSteps()}),
+    isIOS?h("div",{text:"Then use it from there. On iPhone, the home screen app keeps its own copy of your plan."}):null,
+    h("div",{},h("button",{class:"btn small ghost",type:"button",text:"Got it",onclick:()=>{dev.hideInstall=true;persist();render();}}))):null;
+  const p=partner(),stale=dev.lastChange>dev.lastShared&&(Date.now()-dev.lastShared)>REMIND_DAYS*864e5;
+  const remind=stale?h("div",{class:"notice warn"},
+    h("b",{text:p?(dev.lastShared?"Time to send "+p+" your plan":"Send "+p+" your plan"):"Save a backup of your plan"}),
+    h("div",{text:p?"You've made changes since you last sent your plan"+(dev.lastShared?" ("+fmtWhen(dev.lastShared)+")":"")+". Sending it keeps you both up to date and keeps a copy safe.":"Your plan is only on this phone. A copy in Files, Drive or your email keeps it safe if the phone is lost."}),
+    h("div",{class:"btnrow"},h("button",{class:"btn small",type:"button",text:"Send my plan",onclick:()=>sendPlan()}),
+      h("button",{class:"btn small ghost",type:"button",text:"Later",onclick:()=>{dev.lastShared=Math.max(dev.lastShared,Date.now()-(REMIND_DAYS-1)*864e5);persist();render();}}))):null;
+  return [install,remind,
+    h("div",{class:"block"},h("h2",{text:greet+", "+dev.me}),
+      h("div",{class:"help",text:total?doneCount+" of "+total+" done today":"Add a daily routine on the Goals tab to see it here."}),
+      h("div",{class:"progress",role:"progressbar","aria-label":"Done today","aria-valuenow":pct,"aria-valuemin":0,"aria-valuemax":100},h("i",{style:"width:"+pct+"%"}))),
+    h("div",{class:"stats"},
+      h("div",{class:"stat"},h("b",{text:tasks.length}),h("span",{text:"open tasks"})),
+      h("div",{class:"stat"},h("b",{text:shopLeft}),h("span",{text:"to buy"})),
+      h("div",{class:"stat"},h("b",{text:list("goal1").length}),h("span",{text:"goals this year"}))),
+    h("div",{class:"block"},h("h3",{text:"Daily routine"}),listOrEmpty(routine.map(r=>row(r,{showWho:dev.ui.who==="All"})),"No routine yet. Build one under Goals → Daily routine.")),
+    h("div",{class:"block"},h("h3",{text:"Cleaning today · "+DAYNAMES[td]}),listOrEmpty(chores.map(c=>row(c)),"Nothing to clean today.")),
+    h("div",{class:"block"},h("h3",{text:"Next up"}),listOrEmpty(tasks.slice(0,5).map(t=>row(t)),"No open tasks. Nice."))];
+}
+function vTasks(){
+  const ts=list("task").filter(whoMatch);
+  const open=ts.filter(t=>!t.done).sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999"));
+  const done=ts.filter(t=>t.done).sort((a,b)=>(b.doneAt||0)-(a.doneAt||0));
+  return [h("div",{class:"block"},h("h2",{text:"Tasks to be done"}),form("task",()=>quickAdd("add-task","Add a task…",()=>({kind:"task",who:names().length>1?"Both":""})))),
+    h("div",{class:"block"},h("h3",{text:"To do · "+open.length}),listOrEmpty(open.map(t=>row(t)),"Everything is done.")),
+    done.length?h("div",{class:"block"},h("div",{class:"bhead"},h("h3",{text:"Done · "+done.length}),
+      h("button",{class:"btn small ghost",type:"button",text:"Clear done",onclick:()=>done.forEach(t=>removeItem(t.id))})),h("div",{class:"list"},done.map(t=>row(t)))):null];
+}
+const groupLabel=g=>/^house$/i.test(g)?"the house":g;
+function vShop(){
+  const sh=list("shop"),G=groups();const anyBought=sh.some(s=>s.done);
+  const extra=[...new Set(sh.map(s=>s.group).filter(g=>g&&!G.includes(g)))];   // lists renamed on the other phone
+  return [h("div",{class:"block"},h("div",{class:"bhead"},h("h2",{text:"Things to get"}),
+      anyBought?h("button",{class:"btn small ghost",type:"button",text:"Clear bought",onclick:()=>sh.filter(s=>s.done).forEach(s=>removeItem(s.id))}):null)),
+    ...[...G,...extra].map((g,gi)=>{const rows=sh.filter(s=>(s.group&&(G.includes(s.group)||extra.includes(s.group))?s.group:G[0])===g).sort((a,b)=>((a.done?1:0)-(b.done?1:0))||((a.created||0)-(b.created||0)));
+      return h("div",{class:"block"},h("h3",{text:"For "+groupLabel(g)+" · "+rows.filter(r=>!r.done).length+" left"}),
+        gi<G.length?form("shop-"+g,()=>quickAdd("add-shop-"+gi+"-"+g.replace(/\W/g,""),"Add for "+groupLabel(g)+"…",()=>({kind:"shop",group:g}))):null,
+        rows.length?h("div",{class:"list"},rows.map(r=>row(r,{showWho:!!r.who}))):null);})];
+}
+function vClean(){
+  const cl=list("clean");const td=todayDay();
+  return [h("div",{class:"block"},h("h2",{text:"Cleaning schedule"}),
+      h("div",{class:"help",text:"Tick a chore when it's done. Weekly chores reset every Monday, daily ones every morning."}),
+      form("clean",()=>quickAdd("add-clean","Add a chore…",()=>({kind:"clean",day:"Daily"})))),
+    h("div",{class:"days"},["Daily",...DAYS].map(d=>{const rows=cl.filter(c=>(c.day||"Daily")===d);if(!rows.length&&d!==td)return null;
+      return h("div",{class:"block"},h("h3",{},h("span",{class:d===td?"today-tag":"",text:DAYNAMES[d]+(d===td?" · today":"")})),
+        listOrEmpty(rows.map(r=>row(r)),"Nothing scheduled."));}))];
+}
+function vGoals(){
+  const g5=list("goal5"),g1=list("goal1"),rt=list("routine").sort((a,b)=>(a.time||"").localeCompare(b.time||""));
+  const yr=now().getFullYear();
+  const linked=id=>g1.filter(g=>g.link===id);
+  const sub=g=>{const cb=h("input",{type:"checkbox",class:"chk","aria-label":"Achieved: "+g.text});cb.checked=!!g.done;cb.addEventListener("change",()=>toggle(g,cb.checked));
+    const steps=rt.filter(r=>r.link===g.id).length;
+    return h("div",{class:"subitem"},cb,h("div",{class:"main",role:"button",tabindex:"0",onclick:()=>openSheet(g.id),onkeydown:e=>{if(e.key==="Enter")openSheet(g.id);}},
+      h("div",{class:"txt",style:g.done?"text-decoration:line-through;color:var(--muted)":"",text:g.text}),
+      h("div",{class:"meta"},g.who&&names().length>1?pill(g.who):null,h("span",{text:steps?steps+" daily step"+(steps>1?"s":""):"No daily step yet"}))));};
+  const card=g=>h("div",{class:"goal5"},
+    h("div",{class:"meta"},h("span",{class:"pill p-none",text:g.area||"Goal"})),
+    h("div",{class:"gt",role:"button",tabindex:"0",onclick:()=>openSheet(g.id),onkeydown:e=>{if(e.key==="Enter")openSheet(g.id);},text:g.text}),
+    g.note?h("div",{class:"note",text:g.note}):null,
+    h("div",{class:"sub"},linked(g.id).map(sub),h("div",{},h("button",{class:"btn small ghost",type:"button",text:"+ Goal for "+yr,onclick:()=>openSheet(null,{kind:"goal1",link:g.id})}))));
+  const loose=g1.filter(g=>!g.link||!items.get(g.link));
+  return [
+    h("div",{class:"block"},h("div",{class:"bhead"},h("h2",{text:"5-year goals · by "+(yr+5)}),h("button",{class:"btn small",type:"button",text:"+ Add",onclick:()=>openSheet(null,{kind:"goal5"})})),
+      g5.length?h("div",{class:"days"},g5.map(card)):h("div",{class:"empty"},h("div",{text:"Where do you want to be in 5 years? Pick an area to start:"}),
+        h("div",{class:"who-filter"},AREAS.map(a=>h("button",{class:"chip",type:"button",text:a,onclick:()=>openSheet(null,{kind:"goal5",area:a})}))))),
+    h("div",{class:"block"},h("div",{class:"bhead"},h("h2",{text:yr+" focus"}),h("button",{class:"btn small",type:"button",text:"+ Add",onclick:()=>openSheet(null,{kind:"goal1"})})),
+      h("div",{class:"help",text:"Yearly goals sit under a 5-year goal. Ones not linked yet show here."}),
+      loose.length?h("div",{class:"goal5"},h("div",{class:"sub"},loose.map(sub))):null),
+    h("div",{class:"block"},h("div",{class:"bhead"},h("h2",{text:"Daily routine"}),h("button",{class:"btn small",type:"button",text:"+ Add",onclick:()=>openSheet(null,{kind:"routine"})})),
+      h("div",{class:"help",text:"Each step can point at a yearly goal, so every day moves something forward. Tick them off on the Today tab."}),
+      listOrEmpty(rt.map(r=>row(r)),"No routine steps yet."))];
+}
+
+/* ---------- render ---------- */
+const VIEWS={today:vToday,tasks:vTasks,shop:vShop,clean:vClean,goals:vGoals};
+function current(){const v=(location.hash||"").slice(1);return VIEWS[v]?v:"today";}
+function renderFilter(){
+  const box=document.getElementById("who-filter");const n=names();
+  if(n.length<2){box.replaceChildren();box.hidden=true;dev.ui.who="All";return;}
+  box.hidden=false;
+  box.replaceChildren(h("span",{class:"status",text:"Showing:"}),
+    ...["All",...n].map(w=>h("button",{class:"chip",type:"button","aria-pressed":String(dev.ui.who===w),text:w==="All"?"Everyone":w,onclick:()=>{dev.ui.who=w;persist();render();}})));
+}
+function render(){
+  if(app.hidden)return;
+  document.getElementById("today-date").textContent=now().toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"});
+  renderFilter();updateStatus();
+  const cur=current();
+  document.querySelectorAll("nav.tabs a").forEach(a=>{if(a.dataset.tab===cur)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
+  document.querySelectorAll("section.view").forEach(s=>{const on=s.dataset.view===cur;s.hidden=!on;
+    if(on){const active=document.activeElement;const keep=active&&s.contains(active)&&active.tagName==="INPUT";
+      s.replaceChildren(...VIEWS[cur]().filter(Boolean));if(keep&&document.body.contains(active))active.focus();}});
+}
+window.addEventListener("hashchange",()=>{render();window.scrollTo(0,0);});
+/* roll over at midnight so daily ticks reset while the app stays open */
+let lastDay=todayStr();setInterval(()=>{if(todayStr()!==lastDay){lastDay=todayStr();render();}},60000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&todayStr()!==lastDay){lastDay=todayStr();render();}});
+/* another tab of the app changed the plan (Android can have the app and a Chrome tab open) */
+window.addEventListener("storage",e=>{if(e.key===LS&&e.newValue&&loadFrom(e.newValue))render();});
+
+load().then(start);
+if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
+})();
+</script>
+</body>
+</html>
