@@ -1,7 +1,7 @@
 // Life Plan offline engine. Every file the app needs is saved on the phone when it is
 // installed, and the app always opens from that saved copy, so it starts instantly
 // with or without signal. When there is signal, it quietly checks for a newer version.
-const CACHE = "lifeplan-offline-v1";
+const CACHE = "lifeplan-offline-v2";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
 
 self.addEventListener("install", e => {

@@ -89,7 +89,7 @@ button,select,input,textarea{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 form.add{display:flex;gap:8px}
 form.add input{flex:1;min-width:0}
-input[type=text],input[type=date],input[type=time],select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;width:100%;font-size:16px}
+input[type=text],input[type=password],input[type=date],input[type=time],select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;width:100%;font-size:16px}
 textarea{min-height:80px;resize:vertical}
 .progress{height:6px;border-radius:99px;background:var(--line);overflow:hidden}
 .progress>i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s}
@@ -125,6 +125,7 @@ nav.tabs a[aria-current="page"]{color:var(--accent)}
 .or::before,.or::after{content:"";flex:1;border-top:1px solid var(--line)}
 .notice{background:var(--accent-soft);color:var(--fg);border-radius:var(--r);padding:12px 14px;font-size:.88rem;display:flex;flex-direction:column;gap:8px}
 .notice.warn{background:var(--p1-soft)}
+.pinput{font-size:1.5rem!important;letter-spacing:.35em;text-align:center}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--nav) + 16px + env(safe-area-inset-bottom,0px));z-index:30;background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:.88rem;max-width:calc(100% - 32px);box-shadow:0 6px 24px rgba(0,0,0,.2)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -132,6 +133,7 @@ nav.tabs a[aria-current="page"]{color:var(--accent)}
 <body>
 
 <div class="wrap welcome" id="welcome" hidden></div>
+<div class="wrap welcome" id="lock" hidden></div>
 
 <div class="wrap" id="app" hidden>
   <header class="top">
@@ -207,23 +209,46 @@ let toastTimer=null;
 function toast(msg){document.querySelectorAll(".toast").forEach(t=>t.remove());const t=h("div",{class:"toast",role:"status",text:msg});document.body.append(t);
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.remove(),4000);}
 
+/* ---------- privacy: PIN lock and locked plan files ----------
+   PIN: only a salted PBKDF2 hash is kept, never the PIN itself.
+   Plan files: AES-256-GCM, key from the family password via PBKDF2-SHA256 (210,000 rounds, fresh salt per file). */
+const enc=new TextEncoder(),dec=new TextDecoder();
+const b64=u=>{let s="";const a=new Uint8Array(u);for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode.apply(null,a.subarray(i,i+8192));return btoa(s);};
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const rand=n=>crypto.getRandomValues(new Uint8Array(n));
+const FILE_ITER=210000,PIN_ITER=150000,LOCK_AFTER=60000;
+async function pbkdf2Bits(secret,salt,iter){const base=await crypto.subtle.importKey("raw",enc.encode(secret),"PBKDF2",false,["deriveBits"]);
+  return crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt,iterations:iter},base,256);}
+async function aesKey(secret,salt,iter){return crypto.subtle.importKey("raw",await pbkdf2Bits(secret,salt,iter),"AES-GCM",false,["encrypt","decrypt"]);}
+async function lockText(text,secret){const salt=rand(16),iv=rand(12);const key=await aesKey(secret,salt,FILE_ITER);
+  const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc.encode(text));
+  return JSON.stringify({app:"life-plan",v:2,locked:{cipher:"AES-256-GCM",kdf:"PBKDF2-SHA256",iter:FILE_ITER,salt:b64(salt),iv:b64(iv),data:b64(ct)}});}
+async function unlockText(L,secret){const iter=Math.min(Math.max(+L.iter||FILE_ITER,100000),2000000);
+  const key=await aesKey(secret,unb64(L.salt),iter);
+  return dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(L.iv)},key,unb64(L.data)));}
+async function pinHash(pin,saltB64){return b64(await pbkdf2Bits("lifeplan-pin:"+pin,unb64(saltB64),PIN_ITER));}
+async function pinMatches(pin){return !!dev.pin&&await pinHash(pin,dev.pin.salt)===dev.pin.hash;}
+
 /* ---------- storage: localStorage first, IndexedDB as a second copy ----------
    Everything lives only on this phone. Deleted items are kept as {deleted:true}
    so that when two phones merge plan files, deletes travel too. */
 let all=new Map();
-let dev={me:"",ui:{who:"All"},lastShared:0,lastChange:0,hideInstall:false};
+let dev={me:"",ui:{who:"All"},lastShared:0,lastChange:0,hideInstall:false,pin:null,fam:"",pinFails:0,pinWaitUntil:0,hidePinTip:false};
 let storageOk=true;
 function snapshot(){const o={};all.forEach((v,k)=>o[k]=v);return{all:o,dev};}
 function idb(){return new Promise((res,rej)=>{const r=indexedDB.open("lifeplan",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
 async function idbSet(k,v){try{const db=await idb();await new Promise((res,rej)=>{const t=db.transaction("kv","readwrite");t.objectStore("kv").put(v,k);t.oncomplete=res;t.onerror=()=>rej(t.error);});db.close();return true;}catch(e){return false;}}
 async function idbGet(k){try{const db=await idb();const v=await new Promise((res,rej)=>{const q=db.transaction("kv").objectStore("kv").get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);});db.close();return v;}catch(e){return undefined;}}
-let idbTimer=null;
+/* second copy is written straight away (in order, newest last) so closing the app never loses it */
+let idbChain=Promise.resolve();
+function mirror(text){idbChain=idbChain.then(()=>idbSet(LS,text));return idbChain;}
 function persist(){
-  const snap=snapshot();
-  try{localStorage.setItem(LS,JSON.stringify(snap));storageOk=true;}catch(e){storageOk=false;}
-  clearTimeout(idbTimer);idbTimer=setTimeout(()=>idbSet(LS,JSON.stringify(snapshot())).then(ok=>{if(!ok&&!storageOk)storageOk=false;}),300);
-  updateStatus();
+  const text=JSON.stringify(snapshot());
+  try{localStorage.setItem(LS,text);storageOk=true;}catch(e){storageOk=false;}
+  mirror(text);updateStatus();
 }
+window.addEventListener("pagehide",()=>mirror(JSON.stringify(snapshot())));
+document.addEventListener("visibilitychange",()=>{if(document.hidden)mirror(JSON.stringify(snapshot()));});
 function loadFrom(raw){try{const s=JSON.parse(raw);if(!s||typeof s.all!=="object")return false;
   all=new Map(Object.entries(s.all));dev=Object.assign(dev,s.dev||{});dev.ui=Object.assign({who:"All"},dev.ui||{});return true;}catch(e){return false;}}
 async function load(){
@@ -254,27 +279,50 @@ function pill(who){const i=names().indexOf(who);
   return h("span",{class:"pill p-none",text:who||"Anyone"});}
 
 /* ---------- share & merge plan files ---------- */
-function planBlob(){
-  const o={app:"life-plan",v:1,exported:Date.now(),from:dev.me||"",items:{}};all.forEach((v,k)=>o.items[k]=v);
-  return new Blob([JSON.stringify(o)],{type:"text/plain"});}
+function planJSON(){const o={app:"life-plan",v:1,exported:Date.now(),from:dev.me||"",items:{}};all.forEach((v,k)=>o.items[k]=v);return JSON.stringify(o);}
 function planName(){return "life-plan-"+((dev.me||"plan").replace(/[^A-Za-z0-9]+/g,"-"))+"-"+todayStr()+".txt";}
+async function setFam(){
+  const p=partner();
+  const v=await askSecret({title:dev.fam?"Change family password":"Set a family password",
+    help:"Every plan file you send will be locked with this password, so nobody else can read it. Use at least 8 characters you'll both remember."+(p?" Tell "+p+" the password in person or by phone call, never in the chat where you send the file.":"")+" Write it down somewhere safe: without it, sent files can't be opened.",
+    label:"Family password",confirm:true,min:8,submit:"Save"});
+  if(v==null)return false;dev.fam=v;persist();toast("Family password saved on this phone.");return true;}
+function markSent(){dev.lastShared=Date.now();persist();render();toast("Locked plan sent. Only someone with the family password can open it.");}
+function saveDownload(blob,name){const a=h("a",{href:URL.createObjectURL(blob),download:name});document.body.append(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);dev.lastShared=Date.now();persist();render();toast("Saved the locked file "+name+" to your Downloads.");}
 async function sendPlan(){
-  const blob=planBlob(),name=planName();
-  const file=new File([blob],name,{type:"text/plain"});
+  if(!dev.fam&&!(await setFam()))return;
+  let text;try{text=await lockText(planJSON(),dev.fam);}catch(e){toast("Couldn't lock the file on this phone.");return;}
+  const name=planName(),blob=new Blob([text],{type:"text/plain"}),file=new File([blob],name,{type:"text/plain"});
   if(navigator.canShare&&navigator.canShare({files:[file]})){
-    try{await navigator.share({files:[file]});dev.lastShared=Date.now();persist();render();toast("Plan sent. Saved a copy too, if you chose Files.");return;}
-    catch(e){if(e&&e.name==="AbortError")return;}   // they closed the share sheet
+    try{await navigator.share({files:[file]});markSent();return;}
+    catch(e){if(e&&e.name==="AbortError")return;          // they closed the share sheet
+      if(e&&e.name==="NotAllowedError"){                    // the phone wants a fresh tap after locking the file
+        const go=h("button",{class:"btn wide",type:"button",text:"Send it",onclick:()=>{navigator.share({files:[file]}).then(()=>{closeSheet();markSent();})
+          .catch(err=>{if(!err||err.name!=="AbortError"){closeSheet();saveDownload(blob,name);}});}});
+        showSheet(h("div",{class:"sheet",role:"dialog","aria-modal":"true","aria-label":"Locked plan ready"},
+          h("h2",{text:"Your locked plan is ready"}),h("div",{class:"help",text:"Tap Send it, then choose AirDrop, WhatsApp, Messages or Files."}),go,
+          h("button",{class:"btn ghost wide",type:"button",text:"Cancel",onclick:closeSheet})));return;}}
   }
-  const a=h("a",{href:URL.createObjectURL(blob),download:name});document.body.append(a);a.click();
-  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);
-  dev.lastShared=Date.now();persist();render();toast("Saved "+name+" to your Downloads.");
+  saveDownload(blob,name);
 }
 function cleanItem(v){const o={};for(const k in v){if(k==="_srv")continue;const x=v[k];
   if(x===null||["string","number","boolean"].includes(typeof x))o[k]=typeof x==="string"?x.slice(0,5000):x;
   else if(k==="names"||k==="groups")o[k]=Array.isArray(x)?x.filter(s=>typeof s==="string").map(s=>s.slice(0,40)).slice(0,6):[];}
   o.updated=+o.updated||0;return o;}
-function mergePlan(text){
+async function readPlan(text){
   let d;try{d=JSON.parse(text);}catch(e){throw new Error("That file isn't a Life Plan file.");}
+  if(!(d&&d.app==="life-plan"&&d.locked&&typeof d.locked==="object"))return{d,wasLocked:false};
+  const L=d.locked;
+  if(dev.fam){try{return{d:JSON.parse(await unlockText(L,dev.fam)),wasLocked:true};}catch(e){}}
+  for(let tries=0;tries<5;tries++){
+    const pw=await askSecret({title:"This plan file is locked",help:"Enter the family password it was locked with.",error:tries?"That password didn't open it. Check it and try again.":"",label:"Family password",submit:"Open"});
+    if(pw==null)throw new Error("Not opened.");
+    try{const out=JSON.parse(await unlockText(L,pw));if(!dev.fam){dev.fam=pw;persist();}return{d:out,wasLocked:true};}catch(e){}
+  }
+  throw new Error("That password didn't open the file.");
+}
+function mergePlan(d){
   if(!d||typeof d.items!=="object"||Array.isArray(d.items)||(d.app&&d.app!=="life-plan"))throw new Error("That file isn't a Life Plan file.");
   try{localStorage.setItem(LS_UNDO,JSON.stringify({at:Date.now(),all:snapshot().all}));}catch(e){}
   let added=0,changed=0,removed=0;
@@ -294,9 +342,11 @@ function pickFile(){return new Promise(res=>{const inp=document.getElementById("
 async function openPlanFile(after){
   const f=await pickFile();if(!f)return;
   try{if(f.size>5e6)throw new Error("That file is too big to be a Life Plan file.");
-    const r=mergePlan(await f.text());
+    const {d,wasLocked}=await readPlan(await f.text());
+    const r=mergePlan(d);
     const parts=[];if(r.added)parts.push(r.added+" new");if(r.changed)parts.push(r.changed+" updated");if(r.removed)parts.push(r.removed+" removed");
-    toast(parts.length?"Merged"+(r.from?" "+r.from+"'s plan":"")+": "+parts.join(", ")+".":"Opened. Nothing new in that file; you're up to date.");
+    toast((parts.length?"Merged"+(r.from?" "+r.from+"'s plan":"")+": "+parts.join(", ")+".":"Opened. Nothing new in that file; you're up to date.")
+      +(wasLocked?"":" That file wasn't locked: delete it from Files or Downloads now."));
     if(after)after(r);else{closeSheet();render();}
   }catch(e){toast(e.message||"Couldn't open that file.");}
 }
@@ -348,7 +398,49 @@ function showWelcome(){
   }
   welcome.replaceChildren(...kids);
 }
+const lockEl=document.getElementById("lock");
+let locked=false,hiddenAt=0;
+function showLock(){
+  locked=true;closeSheet();app.hidden=true;nav.hidden=true;welcome.hidden=true;
+  document.querySelectorAll("section.view").forEach(s=>s.replaceChildren());   // nothing readable left behind the lock
+  const inp=h("input",{type:"password",id:"pin-in",class:"pinput",inputmode:"numeric",pattern:"[0-9]*",autocomplete:"off",maxlength:"12"});
+  const err=h("div",{class:"status warn",role:"alert"});
+  const f=h("form",{class:"block"},h("div",{class:"field"},h("label",{for:"pin-in",text:"Enter your PIN"}),inp),err,h("button",{class:"btn wide",type:"submit",text:"Unlock"}));
+  f.addEventListener("submit",async e=>{e.preventDefault();
+    const wait=(dev.pinWaitUntil||0)-Date.now();
+    if(wait>0){err.textContent="Too many wrong tries. Wait "+Math.ceil(wait/1000)+" seconds, then try again.";return;}
+    if(await pinMatches(inp.value)){dev.pinFails=0;dev.pinWaitUntil=0;persist();locked=false;lockEl.hidden=true;lockEl.replaceChildren();start();return;}
+    dev.pinFails=(dev.pinFails||0)+1;
+    if(dev.pinFails>=5)dev.pinWaitUntil=Date.now()+30000*Math.pow(2,Math.min(dev.pinFails-5,6));
+    persist();inp.value="";inp.focus();
+    err.textContent=dev.pinFails>=5?"Wrong PIN. Wait "+Math.ceil((dev.pinWaitUntil-Date.now())/1000)+" seconds before the next try.":"That PIN isn't right.";});
+  const erase=h("button",{class:"btn danger wide",type:"button",text:"Erase this phone's plan"});
+  erase.addEventListener("click",async()=>{if(!erase.dataset.armed){erase.dataset.armed="1";erase.textContent="Tap again to erase everything on this phone";return;}
+    try{localStorage.removeItem(LS);localStorage.removeItem(LS_UNDO);}catch(e){}await idbSet(LS,null);location.reload();});
+  const forgot=h("div",{class:"card",hidden:true},
+    h("div",{class:"help",text:"The PIN can't be recovered. The only way back in is to erase this phone's copy of the plan, then use “Open a plan file” with a plan you or the other person sent earlier."}),erase);
+  lockEl.replaceChildren(h("h1",{text:"Life Plan"}),h("p",{class:"help",text:"Locked. Your plan is safe."}),f,
+    h("button",{class:"btn ghost small",type:"button",text:"Forgot PIN?",onclick:()=>{forgot.hidden=false;}}),forgot);
+  lockEl.hidden=false;setTimeout(()=>inp.focus(),50);
+}
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden){hiddenAt=Date.now();return;}
+  if(dev.pin&&!locked&&hiddenAt&&Date.now()-hiddenAt>LOCK_AFTER)showLock();});
+async function setPin(fromSettings){
+  const back=()=>{if(fromSettings)openSettings();else render();};
+  if(dev.pin){const cur=await askSecret({title:"Enter your current PIN",label:"Current PIN",numeric:true,submit:"Next"});
+    if(cur==null){back();return;}if(!(await pinMatches(cur))){toast("That PIN isn't right.");back();return;}}
+  const p=await askSecret({title:dev.pin?"Choose a new PIN":"Set a PIN",help:"4 to 12 numbers. Life Plan will ask for it when it opens, and after it's been in the background for a minute. Write it down: a forgotten PIN can't be recovered.",
+    label:"New PIN",numeric:true,confirm:true,min:4,submit:"Save PIN"});
+  if(p==null){back();return;}
+  const salt=b64(rand(16));dev.pin={salt,hash:await pinHash(p,salt)};dev.pinFails=0;dev.pinWaitUntil=0;persist();toast("PIN set. Life Plan is now locked with it.");back();}
+async function offPin(){
+  const back=openSettings;
+  const cur=await askSecret({title:"Turn off the PIN",help:"Enter your PIN to turn the lock off.",label:"PIN",numeric:true,submit:"Turn off"});
+  if(cur==null){back();return;}if(!(await pinMatches(cur))){toast("That PIN isn't right.");back();return;}
+  dev.pin=null;persist();toast("PIN turned off.");back();}
 function start(){
+  if(locked){showLock();return;}
   if(!names().length||!dev.me||!names().includes(dev.me)){showWelcome();return;}
   welcome.hidden=true;app.hidden=false;nav.hidden=false;
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
@@ -357,8 +449,26 @@ function start(){
 
 /* ---------- sheets ---------- */
 const sheetRoot=document.getElementById("sheet-root");
-function closeSheet(){sheetRoot.replaceChildren();}
-function showSheet(form){const scrim=h("div",{class:"scrim",onclick:e=>{if(e.target===scrim)closeSheet();}},form);sheetRoot.replaceChildren(scrim);}
+let sheetDismiss=null;
+function closeSheet(){const d=sheetDismiss;sheetDismiss=null;sheetRoot.replaceChildren();if(d)d();}
+function showSheet(form,onDismiss){const prev=sheetDismiss;sheetDismiss=onDismiss||null;
+  const scrim=h("div",{class:"scrim",onclick:e=>{if(e.target===scrim)closeSheet();}},form);sheetRoot.replaceChildren(scrim);if(prev)prev();}
+/* asks for a PIN or password in a sheet; resolves to the text, or null if cancelled */
+function askSecret(o){return new Promise(res=>{
+  const mk=id=>h("input",{type:"password",id,class:o.numeric?"pinput":null,inputmode:o.numeric?"numeric":null,pattern:o.numeric?"[0-9]*":null,autocomplete:"off",autocapitalize:"off",spellcheck:"false",maxlength:o.numeric?"12":"128"});
+  const a=mk("sec-a"),b=o.confirm?mk("sec-b"):null,err=h("div",{class:"status warn",role:"alert",text:o.error||""});
+  let done=false;const finish=v=>{if(done)return;done=true;closeSheet();res(v);};
+  const form=h("form",{class:"sheet",role:"dialog","aria-modal":"true","aria-label":o.title},
+    h("h2",{text:o.title}),o.help?h("div",{class:"help",text:o.help}):null,
+    fld(o.label||"Password",a),b?fld("Type it again",b):null,err,
+    h("div",{class:"actions"},h("span"),h("div",{style:"display:flex;gap:8px"},
+      h("button",{class:"btn ghost",type:"button",text:"Cancel",onclick:()=>finish(null)}),h("button",{class:"btn",type:"submit",text:o.submit||"OK"}))));
+  form.addEventListener("submit",e=>{e.preventDefault();const v=o.numeric?a.value.replace(/\s/g,""):a.value;
+    if(o.numeric&&!/^[0-9]+$/.test(v)){err.textContent="Use numbers only.";return;}
+    if(v.trim().length<(o.min||1)){err.textContent=o.min>1?"Use at least "+o.min+(o.numeric?" numbers.":" characters."):"Type it first.";a.focus();return;}
+    if(b&&b.value!==a.value){err.textContent="The two don't match. Type them again.";b.value="";b.focus();return;}
+    finish(v);});
+  showSheet(form,()=>finish(null));setTimeout(()=>a.focus(),50);});}
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeSheet();});
 const fld=(label,el)=>h("div",{class:"field"},h("label",{for:el.id,text:label}),el);
 const sel=(id,opts,val)=>{const s=h("select",{id});opts.forEach(o=>{const [v,l]=Array.isArray(o)?o:[o,o];const op=h("option",{value:v,text:l});if(v===(val||""))op.selected=true;s.append(op);});return s;};
@@ -404,14 +514,20 @@ function openSettings(){
   const shareCard=h("div",{class:"card"},
     h("h2",{text:p?"Share with "+p:"Backup"}),
     h("div",{class:"help",text:p
-      ?"“Send my plan” makes a small file. Send it to "+p+" by AirDrop, WhatsApp or Messages. "+p+" taps “Open a plan file” and picks it, and your two plans merge. The newest change to each item wins, and nothing is lost. Do the same the other way so you both have everything."
-      :"Your plan lives only on this phone. “Send my plan” makes a small file. Save it to Files, Google Drive or email it to yourself so you always have a copy."}),
+      ?"“Send my plan” makes a small locked file. Send it to "+p+" by AirDrop, WhatsApp or Messages. "+p+" taps “Open a plan file” and picks it, and your two plans merge. The newest change to each item wins, and nothing is lost. Do the same the other way so you both have everything."
+      :"Your plan lives only on this phone. “Send my plan” makes a small locked file. Save it to Files, Google Drive or email it to yourself so you always have a copy."}),
     h("div",{class:"btnrow"},
       h("button",{class:"btn",type:"button",text:"Send my plan",onclick:()=>sendPlan()}),
       h("button",{class:"btn ghost",type:"button",text:"Open a plan file",onclick:()=>openPlanFile()})),
     h("div",{class:"status",text:"Last sent: "+fmtWhen(dev.lastShared)}),
     hasUndo?h("button",{class:"btn small ghost",type:"button",text:"Undo the last file I opened",onclick:undoImport}):null);
 
+  const privCard=h("div",{class:"card"},h("h2",{text:"Privacy"}),
+    h("div",{class:"help",text:dev.pin?"PIN lock is on. Life Plan asks for it when it opens, and after a minute in the background.":"PIN lock is off. Add a PIN so nobody else using this phone can open your plan."}),
+    h("div",{class:"btnrow"},h("button",{class:"btn"+(dev.pin?" ghost":""),type:"button",text:dev.pin?"Change PIN":"Set a PIN",onclick:()=>setPin(true)}),
+      dev.pin?h("button",{class:"btn danger",type:"button",text:"Turn off PIN",onclick:offPin}):null),
+    h("div",{class:"help",text:dev.fam?"Family password is set. Every plan file you send is locked with it.":"No family password yet. You'll be asked to make one the first time you send your plan."}),
+    h("div",{class:"btnrow"},h("button",{class:"btn ghost",type:"button",text:dev.fam?"Change family password":"Set family password",onclick:async()=>{await setFam();openSettings();}})));
   const meSel=sel("s-me",n,dev.me);
   const n1=h("input",{type:"text",id:"s-n1",value:n[0]||"",maxlength:"40"});
   const n2=h("input",{type:"text",id:"s-n2",value:n[1]||"",maxlength:"40",placeholder:"Leave empty if it's just you"});
@@ -420,7 +536,7 @@ function openSettings(){
   const err=h("div",{class:"status warn",role:"alert"});
   const form=h("form",{class:"sheet",role:"dialog","aria-modal":"true","aria-label":"Share, backup and settings"},
     h("div",{class:"bhead"},h("h2",{text:"Share & settings"}),h("button",{class:"btn small ghost",type:"button",text:"Close",onclick:closeSheet})),
-    shareCard,
+    shareCard,privCard,
     h("div",{class:"card"},h("h2",{text:"Names"}),
       h("div",{class:"row2"},fld("Person 1",n1),fld("Person 2",n2)),
       fld("This phone belongs to",meSel),
@@ -428,9 +544,9 @@ function openSettings(){
       h("div",{class:"row2"},fld("List 1",g1),fld("List 2",g2)),
       err,h("button",{class:"btn",type:"submit",text:"Save names"})),
     h("div",{class:"card"},h("h2",{text:"On this phone"}),
-      h("div",{class:"help",text:"Your plan is saved only on this phone and is never uploaded anywhere. It works with no internet. If you delete the app from your home screen, its plan is deleted too, so send your plan now and then to keep a copy."}),
+      h("div",{class:"help",text:"Your plan is saved only on this phone and is never uploaded anywhere. It works with no internet. Plan files you send are locked with your family password. If you delete the app from your home screen, its plan is deleted too, so send your plan now and then to keep a copy."}),
       !standalone()&&(isIOS||isAndroid)?h("div",{class:"help",text:"Not on your home screen yet: "+installSteps()}):null,
-      h("div",{class:"help",text:"Life Plan 1.0"})));
+      h("div",{class:"help",text:"Life Plan 1.1"})));
   form.addEventListener("submit",e=>{e.preventDefault();
     const a=n1.value.trim(),b=n2.value.trim(),ga=g1.value.trim(),gb=g2.value.trim();
     if(!a){err.textContent="Person 1 needs a name.";return;}
@@ -502,7 +618,11 @@ function vToday(){
     h("div",{text:p?"You've made changes since you last sent your plan"+(dev.lastShared?" ("+fmtWhen(dev.lastShared)+")":"")+". Sending it keeps you both up to date and keeps a copy safe.":"Your plan is only on this phone. A copy in Files, Drive or your email keeps it safe if the phone is lost."}),
     h("div",{class:"btnrow"},h("button",{class:"btn small",type:"button",text:"Send my plan",onclick:()=>sendPlan()}),
       h("button",{class:"btn small ghost",type:"button",text:"Later",onclick:()=>{dev.lastShared=Math.max(dev.lastShared,Date.now()-(REMIND_DAYS-1)*864e5);persist();render();}}))):null;
-  return [install,remind,
+  const pinTip=!dev.pin&&!dev.hidePinTip?h("div",{class:"notice"},h("b",{text:"Lock Life Plan with a PIN"}),
+    h("div",{text:"So nobody else who picks up this phone can read your plan."}),
+    h("div",{class:"btnrow"},h("button",{class:"btn small",type:"button",text:"Set a PIN",onclick:()=>setPin()}),
+      h("button",{class:"btn small ghost",type:"button",text:"Not now",onclick:()=>{dev.hidePinTip=true;persist();render();}}))):null;
+  return [install,pinTip,remind,
     h("div",{class:"block"},h("h2",{text:greet+", "+dev.me}),
       h("div",{class:"help",text:total?doneCount+" of "+total+" done today":"Add a daily routine on the Goals tab to see it here."}),
       h("div",{class:"progress",role:"progressbar","aria-label":"Done today","aria-valuenow":pct,"aria-valuemin":0,"aria-valuemax":100},h("i",{style:"width:"+pct+"%"}))),
@@ -597,7 +717,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&todayStr(
 /* another tab of the app changed the plan (Android can have the app and a Chrome tab open) */
 window.addEventListener("storage",e=>{if(e.key===LS&&e.newValue&&loadFrom(e.newValue))render();});
 
-load().then(start);
+load().then(()=>{locked=!!dev.pin;start();});
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 })();
 </script>
